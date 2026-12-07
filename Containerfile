@@ -135,6 +135,17 @@ RUN control_home=$(mktemp -d) \
     && "$control_home/.local/bin/ectropy" --version \
     && rm -rf "$control_home" /tmp/manage-plumb.sh /tmp/manage-ectropy.sh
 
+RUN curl --fail --silent --show-error --location --retry 3 \
+        --output /tmp/manage-simplex.sh \
+        https://releases.simplex.perish.uk/manage.sh \
+    && SIMPLEX_CHANNEL=stable SIMPLEX_VERSION= \
+        sh /tmp/manage-simplex.sh install --install-root /opt/simplex --bin-dir /usr/local/bin \
+    && SIMPLEX_CHANNEL=stable SIMPLEX_VERSION= \
+        sh /tmp/manage-simplex.sh inspect --install-root /opt/simplex --bin-dir /usr/local/bin \
+    && simplex --version \
+    && sha256sum /usr/local/bin/simplex \
+    && rm -f /tmp/manage-simplex.sh
+
 RUN printf 'fn main(){print!("images");}' >/tmp/probe.rs \
     && rustc /tmp/probe.rs -o /tmp/probe \
     && test "$(node -e 'process.stdout.write(require("node:child_process").execFileSync("/tmp/probe"))')" = images \
@@ -309,4 +320,65 @@ with tempfile.TemporaryDirectory(prefix="images-clippy-") as temporary:
         print(json.dumps(dict(rustc=rustc, results=results)))
     finally:
         control("--stop-server")
+PY
+
+RUN --network=none python3 - <<'PY'
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+
+simplex = shutil.which("simplex")
+assert simplex == "/usr/local/bin/simplex", simplex
+assert os.path.isabs(simplex)
+version = subprocess.run([simplex, "--version"], check=True, capture_output=True, text=True)
+assert version.stdout.startswith("simplex v"), version.stdout
+digest = hashlib.sha256(Path(simplex).resolve().read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory(prefix="images-simplex-") as temporary:
+    root = Path(temporary)
+    (root / "apps" / "probe").mkdir(parents=True)
+    (root / "simplex.toml").write_text('schema = "simplex.workspace/v1"\n')
+    (root / "apps" / "probe" / "main.sx").write_text("pub fn main() -> i64 { 0 }\n")
+    native = root / "probe-native"
+    subprocess.run([simplex, "build", "apps/probe/main.sx", "-o", str(native)], cwd=root, check=True, capture_output=True, text=True)
+    executed = subprocess.run([str(native)], cwd=root, check=True, capture_output=True, text=True)
+    assert executed.returncode == 0 and executed.stdout == "" and executed.stderr == "", executed
+    targets = {
+        "linux-x86_64": root / "probe-linux",
+        "windows-x86_64": root / "probe-win.exe",
+        "darwin-aarch64": root / "probe-mac",
+    }
+    for target, output in targets.items():
+        subprocess.run(
+            [simplex, "build", "apps/probe/main.sx", "--target", target, "-o", str(output)],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    linux = targets["linux-x86_64"].read_bytes()
+    windows = targets["windows-x86_64"].read_bytes()
+    darwin = targets["darwin-aarch64"].read_bytes()
+    assert linux[:4] == b"\x7fELF", linux[:4]
+    assert windows[:2] == b"MZ", windows[:2]
+    pe_offset = struct.unpack_from("<I", windows, 0x3C)[0]
+    assert windows[pe_offset:pe_offset + 4] == b"PE\0\0", (pe_offset, windows[pe_offset:pe_offset + 4])
+    assert darwin[:4] == bytes([0xCF, 0xFA, 0xED, 0xFE]), darwin[:4]
+    print(json.dumps({
+        "simplex": simplex,
+        "version": version.stdout.strip(),
+        "sha256": digest,
+        "native_exit": executed.returncode,
+        "sizes": {
+            "linux-x86_64": len(linux),
+            "windows-x86_64": len(windows),
+            "darwin-aarch64": len(darwin),
+        },
+    }))
+assert not Path(temporary).exists()
+print("isolated simplex version, native run and tri-OS cross outputs passed")
 PY

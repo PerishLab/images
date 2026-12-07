@@ -15,12 +15,12 @@ Images 拥有唯一共享 Guard 执行镜像的配方与内容。GitHub 为本�
 - **配方源**：根级 `Containerfile`，定义唯一共享 Guard 执行镜像。
 - **窄补丁**：`sccache.patch`，对 checksum 钉死的 sccache 源归档施加 Clippy 参数修正。
 - **布局与身份**：`plumb.toml`（`[layout]`、`[identity] ns = "images"`、`[release]` / `[release.oci]`）。
-- **已采用工具面**：Rust、Node、独立 pnpm、Python、常见 Unix 构建工具、sccache，以及 Docker、Buildx、regctl、Helm、AWS 等投影客户端（其运行权威来自调用环境）。
+- **已采用工具面**：Rust、Node、独立 pnpm、Python、Simplex、常见 Unix 构建工具、sccache，以及 Docker、Buildx、regctl、Helm、AWS 等投影客户端（其运行权威来自调用环境）。
 
 ## Invariants
 
 - 镜像只供给已采用工具，不拥有仓库策略；不拥有 runner、注册、daemon、主机生命周期、凭据、私有 CA、依赖镜像或 endpoint。
-- Rust / Node / 独立 pnpm / Python / Unix 构建工具 / sccache / 投影客户端构成单一环境；无独立已采用 job 契约前，禁止拆成语言镜像。Corepack 不属于 bootstrap 或消费契约。
+- Rust / Node / 独立 pnpm / Python / Simplex / Unix 构建工具 / sccache / 投影客户端构成单一环境；无独立已采用 job 契约前，禁止拆成语言镜像。Corepack 不属于 bootstrap 或消费契约。
 - 所有 base 与下载工具均为公开来源，并以 digest 或 checksum 钉死；配方须在构建时证明精确已采用版本与混合语言能力。
 - 配方不得导出可遮蔽 Plumb 所记录仓库世界的 cache、compiler 或 build-policy 环境变量。
 - 镜像不得携带生成的机器身份：构建后须清空 `/etc/machine-id`，并移除 `/etc/ssh/ssh_host_*` 主机密钥。
